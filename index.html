@@ -579,6 +579,7 @@ function normalizeGoogle(cur, hrs, days, p) {
     D.wind_speed_10m_max.push(Math.max(num(day.wind?.speed?.value), num(night.wind?.speed?.value)));
     D.wind_direction_10m_dominant.push(num(day.wind?.direction?.degrees));
   }
+  dropPastDays(data);
   if (!D.time.length || !data.hourly.time.length) throw new Error('Respuesta incompleta de Google');
   return data;
 }
@@ -591,9 +592,18 @@ async function loadGoogle(p) {
   ]);
   return normalizeGoogle(cur, hrs, days, p);
 }
+// Google's forecast "day" runs from 07:00 to 07:00, so between midnight and 7 a.m. its first
+// entry is still yesterday. Drop any day before the place's current local date.
+function dropPastDays(data) {
+  const D = data.daily, today = data.current.time.slice(0, 10);
+  let k = 0;
+  while (k < D.time.length - 1 && D.time[k] < today) k++;
+  if (k) for (const key of Object.keys(D)) if (Array.isArray(D[key])) D[key] = D[key].slice(k);
+}
 async function loadOpenMeteo(p) {
   const data = await getJSON(forecastURL(p));
   if (!data || !data.current || !data.hourly || !data.daily) throw new Error('Respuesta incompleta');
+  dropPastDays(data);
   data.src = 'openmeteo'; data.place = p;
   return data;
 }
@@ -734,12 +744,15 @@ function renderDaily() {
   const d = state.data, D = d.daily, c = d.current;
   const lo = Math.min(...D.temperature_2m_min), hi = Math.max(...D.temperature_2m_max), sp = Math.max(hi - lo, 1);
   const pos = v => clamp((v - lo) / sp * 100, 0, 100);
+  const today = c.time.slice(0, 10);
+  $('#dailyTitle').textContent = `Pronóstico de ${D.time.length} días`;
   $('#daily').innerHTML = D.time.map((day, i) => {
     const mn = D.temperature_2m_min[i], mx = D.temperature_2m_max[i], pp = D.precipitation_probability_max[i] ?? 0;
-    const nowDot = i === 0 ? `<i class="d-now" style="left:${pos(c.temperature_2m).toFixed(1)}%" title="Ahora"></i>` : '';
+    const isToday = day === today;
+    const nowDot = isToday ? `<i class="d-now" style="left:${pos(c.temperature_2m).toFixed(1)}%" title="Ahora"></i>` : '';
     const dsc = (D.desc && D.desc[i]) || desc(D.weather_code[i]);
-    return `<li><button class="day" data-day="${i}" aria-pressed="${i === state.day}" aria-label="${esc(i === 0 ? 'Hoy' : longDay(day))}: ${esc(dsc)}, máxima ${tDeg(mx)}, mínima ${tDeg(mn)}, lluvia ${pp}%">
-      <span class="d-name">${i === 0 ? 'Hoy' : wdShort(day)}</span>
+    return `<li><button class="day" data-day="${i}" aria-pressed="${i === state.day}" aria-label="${esc(isToday ? 'Hoy' : longDay(day))}: ${esc(dsc)}, máxima ${tDeg(mx)}, mínima ${tDeg(mn)}, lluvia ${pp}%">
+      <span class="d-name">${isToday ? 'Hoy' : wdShort(day)}</span>
       <span class="d-ic">${icon(D.weather_code[i], 1, dsc)}</span>
       <span class="d-pp num">${pp >= 10 ? pp + '%' : ''}</span>
       <span class="d-lo num">${tDeg(mn)}</span>
